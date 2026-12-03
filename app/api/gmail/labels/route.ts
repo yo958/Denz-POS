@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { makeOAuth2Client, TOKEN_DOC_PATH } from '@/lib/gmail-oauth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 export interface GmailLabel {
   id: string;
@@ -10,7 +11,10 @@ export interface GmailLabel {
   color?: { backgroundColor: string; textColor: string };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const gate = await requireAccess(request, 'gmail');
+  if (!gate.ok) return gate.response;
+
   if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON || !process.env.GMAIL_CLIENT_ID) {
     return NextResponse.json({ error: 'not_connected' }, { status: 401 });
   }

@@ -14,6 +14,7 @@ import {
 import { useCurrentStaff } from '@/lib/hooks/useStore';
 import { toast } from '@/components/ui/toast';
 import type { AdsStats } from '@/lib/google-ads';
+import { authFetch, startOAuth } from '@/lib/authFetch';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface StatsResponse { stats: AdsStats; fromCache: boolean }
@@ -184,7 +185,7 @@ export default function AdsPage() {
   const loadStats = useCallback(async (force = false) => {
     setRefreshing(true);
     try {
-      const res  = await fetch(`/api/ads/stats${force ? '?refresh=true' : ''}`);
+      const res  = await authFetch(`/api/ads/stats${force ? '?refresh=true' : ''}`);
       const data = await res.json() as { stats?: AdsStats; fromCache?: boolean; error?: string; message?: string };
 
       if (!res.ok) {
@@ -212,7 +213,7 @@ export default function AdsPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadCustomers = useCallback(async () => {
-    const res  = await fetch('/api/ads/customers');
+    const res  = await authFetch('/api/ads/customers');
     const data = await res.json() as { customers?: CustomerItem[]; error?: string; message?: string };
     if (!res.ok) {
       if (data.error === 'not_connected') { setState('not_connected'); return; }
@@ -227,7 +228,7 @@ export default function AdsPage() {
   }, []);
 
   const loadInsights = useCallback(async () => {
-    const res  = await fetch('/api/ads/insights');
+    const res  = await authFetch('/api/ads/insights');
     if (!res.ok) return;
     const data = await res.json() as InsightsResponse;
     setInsights(data);
@@ -236,7 +237,7 @@ export default function AdsPage() {
   const generateInsights = useCallback(async () => {
     setInsightsBusy(true);
     try {
-      const res  = await fetch('/api/ads/insights', { method: 'POST' });
+      const res  = await authFetch('/api/ads/insights', { method: 'POST' });
       const data = await res.json() as InsightsResponse & { error?: string; message?: string };
       if (!res.ok) {
         if (data.error === 'no_openai_key') {
@@ -258,7 +259,7 @@ export default function AdsPage() {
   }, []);
 
   const selectCustomer = useCallback(async (id: string) => {
-    const res = await fetch('/api/ads/select-customer', {
+    const res = await authFetch('/api/ads/select-customer', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ customerId: id }),
@@ -268,7 +269,7 @@ export default function AdsPage() {
 
   const disconnect = useCallback(async () => {
     if (!window.confirm('Disconnect Google Ads?')) return;
-    await fetch('/api/ads/disconnect', { method: 'DELETE' });
+    await authFetch('/api/ads/disconnect', { method: 'DELETE' });
     setState('not_connected');
     setStats(null);
     setInsights({ insights: null, insightsUpdatedAt: null });
@@ -354,7 +355,7 @@ export default function AdsPage() {
           </ul>
         </div>
         <button
-          onClick={() => { window.location.href = '/api/ads/auth'; }}
+          onClick={() => { void startOAuth('/api/ads/auth'); }}
           className="flex items-center gap-2 h-11 px-6 rounded-2xl bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 active:scale-95 transition-all cursor-pointer"
         >
           <Link2 size={16} /> Connect Google Ads →

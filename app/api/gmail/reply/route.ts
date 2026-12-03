@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { makeOAuth2Client, TOKEN_DOC_PATH } from '@/lib/gmail-oauth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 interface ReplyBody {
   threadId: string;
@@ -13,6 +14,9 @@ interface ReplyBody {
 }
 
 export async function POST(request: NextRequest) {
+  const gate = await requireAccess(request, 'gmail');
+  if (!gate.ok) return gate.response;
+
   const body: ReplyBody = await request.json();
   const { threadId, to, subject, inReplyTo, references, bodyText } = body;
 

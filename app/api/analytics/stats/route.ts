@@ -14,10 +14,14 @@ import {
   type GaDailyPoint,
 } from '@/lib/google-analytics';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 const DATE_RANGE = [{ startDate: '30daysAgo', endDate: 'today' }];
 
 export async function GET(request: NextRequest) {
+  const gate = await requireAccess(request, 'analytics');
+  if (!gate.ok) return gate.response;
+
   // ── Config check ───────────────────────────────────────────────────────────
   const propertyId = process.env.GA4_PROPERTY_ID;
   if (!process.env.GA4_CLIENT_EMAIL || !process.env.GA4_PRIVATE_KEY || !propertyId) {

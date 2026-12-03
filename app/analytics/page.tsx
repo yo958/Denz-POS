@@ -11,6 +11,7 @@ import {
 import { useCurrentStaff } from '@/lib/hooks/useStore';
 import { toast } from '@/components/ui/toast';
 import type { GaStats } from '@/lib/google-analytics';
+import { authFetch } from '@/lib/authFetch';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function num(n: number) { return Math.round(n).toLocaleString(); }
@@ -153,7 +154,7 @@ export default function AnalyticsPage() {
   const loadStats = useCallback(async (force = false) => {
     setRefreshing(true);
     try {
-      const res  = await fetch(`/api/analytics/stats${force ? '?refresh=true' : ''}`);
+      const res  = await authFetch(`/api/analytics/stats${force ? '?refresh=true' : ''}`);
       const data = await res.json() as { stats?: GaStats; fromCache?: boolean; error?: string; message?: string };
 
       if (!res.ok) {

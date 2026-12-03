@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.13.0] - 2026-12-03
+### Security
+- **Staff allow-list** (`staff-access/{uid}`, Admin SDK writes only) is now the single source of truth for who is staff and who is a manager. Firestore rules and every POS API route check it; a Firebase login on its own (website customer, anonymous, REST sign-up) no longer grants anything.
+- **Removed the self-service "Set up your account" screen** on the POS login, which made any signed-in Firebase account a manager. Non-staff logins are now signed out with a message. Staff logins are created/archived via the new manager-only `POST /api/staff/access`.
+- **All POS API routes require a Firebase ID token** (`lib/server-auth.ts` → `requireAccess`). Roles per area live in one place, `lib/access.ts` (manager: Gmail, Ads, Analytics, GSC, OAuth connect, settings, reviews config, llms.txt, staff admin; any staff: blog + pages CMS). Public: `GET /api/pages/[slug]`, `/api/proxy-image`. Client calls go through `lib/authFetch.ts`.
+- **Gmail / Google Ads OAuth now use a one-time `state`** (`lib/oauth-state.ts`); the callbacks reject anything they didn't start. Connect buttons call `POST /api/{gmail,ads}/auth` and navigate to the returned URL.
+- **Firestore rules locked down**: `stores/**` and `venue-settings/**` are staff-only; `tabs` and `stays` (customer names, guest phones) are no longer public; `website-orders` creates are validated (pending only, own `userId` only, fixed field set), listing is staff or own-`userId` only; CMS writes are staff-only.
+- **Outscraper API key moved out of the public `venue-settings/google-reviews` doc** into staff-only `venue-settings/google-reviews-config`.
+### Added
+- `scripts/seed-staff-access.mjs` — seeds the allow-list from the staff slice (dry run by default, `--write` to apply). Never grants manager to anyone not already a manager in the slice, prints the full list for review, and moves the legacy Outscraper key.
+- Firestore rules tests (`tests/rules`, emulator in Docker) and an end-to-end API smoke test (`tests/api/run.sh`).
+
 ## [1.12.35] - 2026-08-19
 ### Fixed
 - **Tabs stopped syncing across devices (the real root cause)**: the entire tab list — every open tab *and* every paid tab ever — was serialised into a single Firestore document, which is hard-capped at **1 MB**. Paid tabs were never purged (History/Reports/Customers read them back from that one slice), so the document grew until it crossed 1 MB (~11 Aug) and Firestore began silently rejecting every write. A tab created and paid on one device saved to that device's local storage but never reached the cloud, so the other device never saw it. The v1.12.34 merge fix was working — the list had simply outgrown Firestore's document limit.

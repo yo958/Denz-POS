@@ -1,6 +1,10 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { requireAccess } from '@/lib/server-auth';
 
 export async function POST(request: NextRequest) {
+  const gate = await requireAccess(request, 'blog');
+  if (!gate.ok) return gate.response;
+
   try {
     const { url } = await request.json() as { url: string };
     if (!url || !url.startsWith('http')) {

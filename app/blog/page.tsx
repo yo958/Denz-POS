@@ -13,6 +13,7 @@ import { useCurrentStaff } from '@/lib/hooks/useStore';
 import { toast } from '@/components/ui/toast';
 import { confirm } from '@/components/ui/confirm-dialog';
 import type { BlogPost, BlogTaxonomy } from '@/lib/types';
+import { authFetch } from '@/lib/authFetch';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -38,7 +39,7 @@ function fmtDate(iso: string): string {
 // ── API helpers ──────────────────────────────────────────────────────────────
 
 async function apiFetch<T>(url: string, opts?: RequestInit): Promise<T> {
-  const res = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts?.headers ?? {}) } });
+  const res = await authFetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts?.headers ?? {}) } });
   if (!res.ok) throw new Error(await res.text());
   return res.json() as Promise<T>;
 }
@@ -705,7 +706,7 @@ const MAX_FEATURE_IMAGE_BYTES = 600_000; // ~450KB actual — well under Firesto
 
 async function fetchImageAsBase64(url: string): Promise<string | null> {
   try {
-    const res = await fetch('/api/blog/fetch-image', {
+    const res = await authFetch('/api/blog/fetch-image', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url }),

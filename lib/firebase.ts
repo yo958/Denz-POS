@@ -2,7 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import {
   getAuth, signInWithEmailAndPassword, signOut as fbSignOut,
-  onAuthStateChanged, createUserWithEmailAndPassword,
+  onAuthStateChanged,
   browserLocalPersistence, setPersistence, sendPasswordResetEmail,
 } from 'firebase/auth';
 
@@ -42,24 +42,6 @@ export function onAuthChanged(cb: (uid: string | null) => void) {
 /** Send a password reset email to the given address. */
 export function sendPasswordReset(email: string) {
   return sendPasswordResetEmail(auth, email);
-}
-
-/**
- * Create a Firebase Auth account for a new staff member WITHOUT signing out
- * the currently logged-in manager. Uses a temporary secondary app instance.
- */
-export async function createStaffAccount(email: string, password: string): Promise<string> {
-  const appName = `staff-create-${Date.now()}`;
-  const secondary = initializeApp(firebaseConfig, appName);
-  const secondaryAuth = getAuth(secondary);
-  try {
-    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
-    return cred.user.uid;
-  } finally {
-    // Clean up the secondary app to avoid memory leaks
-    const { deleteApp } = await import('firebase/app');
-    await deleteApp(secondary).catch(() => {});
-  }
 }
 
 /**

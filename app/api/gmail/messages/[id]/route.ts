@@ -5,6 +5,7 @@ import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { makeOAuth2Client, TOKEN_DOC_PATH } from '@/lib/gmail-oauth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 function extractBody(part: gmail_v1.Schema$MessagePart): { html: string; text: string } {
   const mime = part.mimeType ?? '';
@@ -29,10 +30,11 @@ function extractBody(part: gmail_v1.Schema$MessagePart): { html: string; text: s
   return { html: '', text: '' };
 }
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function GET(request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },) {
+  const gate = await requireAccess(request, 'gmail');
+  if (!gate.ok) return gate.response;
+
   const { id } = await params;
 
   const tokenDoc = await getAdminDb().doc(TOKEN_DOC_PATH).get();

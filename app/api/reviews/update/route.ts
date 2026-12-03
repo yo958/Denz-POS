@@ -1,10 +1,14 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import type { GoogleReview, ReviewTag } from '@/lib/types';
+import { requireAccess } from '@/lib/server-auth';
 
 const DOC = 'venue-settings/google-reviews';
 
 export async function POST(request: NextRequest) {
+  const gate = await requireAccess(request, 'settings');
+  if (!gate.ok) return gate.response;
+
   if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
     return NextResponse.json({ error: 'not_configured' }, { status: 401 });
   }

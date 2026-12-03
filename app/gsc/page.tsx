@@ -13,6 +13,7 @@ import { useCurrentStaff } from '@/lib/hooks/useStore';
 import { toast } from '@/components/ui/toast';
 import { InsightsPanel } from '@/components/ui/insights-panel';
 import type { GscStats } from '@/lib/google-search-console';
+import { authFetch } from '@/lib/authFetch';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface InsightsResponse { insights: string | null; insightsUpdatedAt: string | null }
@@ -233,7 +234,7 @@ export default function GscPage() {
   const loadStats = useCallback(async (force = false) => {
     setRefreshing(true);
     try {
-      const res  = await fetch(`/api/gsc/stats${force ? '?refresh=true' : ''}`);
+      const res  = await authFetch(`/api/gsc/stats${force ? '?refresh=true' : ''}`);
       const data = await res.json() as { stats?: GscStats; fromCache?: boolean; error?: string; message?: string };
 
       if (!res.ok) {
@@ -258,7 +259,7 @@ export default function GscPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadInsights = useCallback(async () => {
-    const res = await fetch('/api/gsc/insights');
+    const res = await authFetch('/api/gsc/insights');
     if (!res.ok) return;
     const data = await res.json() as InsightsResponse;
     setInsights(data);
@@ -267,7 +268,7 @@ export default function GscPage() {
   const generateInsights = useCallback(async () => {
     setInsightsBusy(true);
     try {
-      const res  = await fetch('/api/gsc/insights', { method: 'POST' });
+      const res  = await authFetch('/api/gsc/insights', { method: 'POST' });
       const data = await res.json() as InsightsResponse & { error?: string; message?: string };
       if (!res.ok) {
         if (data.error === 'no_openai_key') {

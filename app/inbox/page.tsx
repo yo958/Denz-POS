@@ -6,6 +6,7 @@ import { Inbox, Mail, RefreshCw, Reply, Send, ChevronLeft, AlertCircle, Loader2,
 import { useCurrentStaff } from '@/lib/hooks/useStore';
 import { getStore } from '@/lib/store/store';
 import { toast } from '@/components/ui/toast';
+import { authFetch, startOAuth } from '@/lib/authFetch';
 
 /* ── types ──────────────────────────────────────────────────────── */
 
@@ -183,7 +184,7 @@ export default function InboxPage() {
 
   const fetchLabels = useCallback(async () => {
     try {
-      const res = await fetch('/api/gmail/labels');
+      const res = await authFetch('/api/gmail/labels');
       if (!res.ok) return;
       const data = await res.json() as { labels: GmailLabel[] };
       // Only keep user labels for the filter bar
@@ -200,7 +201,7 @@ export default function InboxPage() {
       if (pageToken) params.set('pageToken', pageToken);
       if (labelId)   params.set('labelId',   labelId);
       const url = `/api/gmail/messages${params.size ? `?${params}` : ''}`;
-      const res = await fetch(url);
+      const res = await authFetch(url);
 
       if (res.status === 401) { setPageState('not-connected'); return; }
       if (!res.ok) throw new Error(await res.text());
@@ -277,7 +278,7 @@ export default function InboxPage() {
     setReplyText('');
     setLoadingDetail(true);
     try {
-      const res = await fetch(`/api/gmail/messages/${email.id}`);
+      const res = await authFetch(`/api/gmail/messages/${email.id}`);
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json() as EmailDetail;
       setDetail(data);
@@ -296,7 +297,7 @@ export default function InboxPage() {
     setSending(true);
     try {
       const { name: fromName, email: fromEmail } = parseFrom(detail.from);
-      const res = await fetch('/api/gmail/reply', {
+      const res = await authFetch('/api/gmail/reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -361,7 +362,7 @@ export default function InboxPage() {
           </div>
         )}
         <button
-          onClick={() => { window.location.href = '/api/gmail/auth'; }}
+          onClick={() => { void startOAuth('/api/gmail/auth'); }}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors cursor-pointer"
         >
           <Mail size={15} />

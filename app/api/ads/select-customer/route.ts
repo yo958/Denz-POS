@@ -1,8 +1,12 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { ADS_TOKEN_DOC_PATH } from '@/lib/google-ads';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 export async function POST(request: NextRequest) {
+  const gate = await requireAccess(request, 'ads');
+  if (!gate.ok) return gate.response;
+
   if (!process.env.GMAIL_CLIENT_ID || !process.env.GOOGLE_ADS_DEVELOPER_TOKEN) {
     return NextResponse.json({ error: 'not_configured' }, { status: 401 });
   }

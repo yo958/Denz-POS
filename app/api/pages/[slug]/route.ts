@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 export async function GET(
   _request: NextRequest,
@@ -21,8 +22,13 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> },
 ) {
+  const { slug } = await params;
+  // GET stays public (page content is public website copy). Writes need staff;
+  // the llms.txt editor is manager-only.
+  const gate = await requireAccess(request, slug === 'llms' ? 'llms' : 'pages');
+  if (!gate.ok) return gate.response;
+
   try {
-    const { slug } = await params;
     const body = await request.json() as Record<string, unknown>;
     const db = getAdminDb();
     await db.collection('page-content').doc(slug).set(body, { merge: true });

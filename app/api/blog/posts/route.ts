@@ -1,8 +1,12 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import type { BlogPost } from '@/lib/types';
+import { requireAccess } from '@/lib/server-auth';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const gate = await requireAccess(request, 'blog');
+  if (!gate.ok) return gate.response;
+
   try {
     const db = getAdminDb();
     const snap = await db.collection('blog-posts').orderBy('createdAt', 'desc').get();
@@ -15,6 +19,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const gate = await requireAccess(request, 'blog');
+  if (!gate.ok) return gate.response;
+
   try {
     const body = await request.json() as Omit<BlogPost, 'id'>;
     const db = getAdminDb();

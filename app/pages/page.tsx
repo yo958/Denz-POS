@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Save, Plus, Trash2, Loader2, FileText, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { useCurrentStaff } from '@/lib/hooks/useStore';
 import { toast } from '@/components/ui/toast';
+import { authFetch } from '@/lib/authFetch';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -594,7 +595,7 @@ export default function PagesPage() {
     if (loaded.has(slug)) return;
     setLoadingTab(slug);
     try {
-      const res = await fetch(`/api/pages/${slug}`);
+      const res = await authFetch(`/api/pages/${slug}`);
       if (res.ok) {
         const data = await res.json() as Record<string, unknown>;
         setContents(prev => ({ ...prev, [slug]: data }));
@@ -612,7 +613,7 @@ export default function PagesPage() {
   async function save() {
     setSaving(true);
     try {
-      const res = await fetch(`/api/pages/${activeTab}`, {
+      const res = await authFetch(`/api/pages/${activeTab}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(contents[activeTab]),

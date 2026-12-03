@@ -1,8 +1,12 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import type { BlogPost } from '@/lib/types';
+import { requireAccess } from '@/lib/server-auth';
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requireAccess(req, 'blog');
+  if (!gate.ok) return gate.response;
+
   try {
     const { id } = await params;
     const db = getAdminDb();
@@ -16,6 +20,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requireAccess(request, 'blog');
+  if (!gate.ok) return gate.response;
+
   try {
     const { id } = await params;
     const body = await request.json() as Partial<BlogPost>;
@@ -31,7 +38,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requireAccess(req, 'blog');
+  if (!gate.ok) return gate.response;
+
   try {
     const { id } = await params;
     const db = getAdminDb();
