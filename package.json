@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:api": "bash tests/api/run.sh"
+    "test:api": "bash tests/api/run.sh",
+    "test:rules": "bash tests/rules/run.sh",
+    "test:unit": "node --test tests/unit/webOrders.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

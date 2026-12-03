@@ -7,10 +7,15 @@
 - **All POS API routes require a Firebase ID token** (`lib/server-auth.ts` → `requireAccess`). Roles per area live in one place, `lib/access.ts` (manager: Gmail, Ads, Analytics, GSC, OAuth connect, settings, reviews config, llms.txt, staff admin; any staff: blog + pages CMS). Public: `GET /api/pages/[slug]`, `/api/proxy-image`. Client calls go through `lib/authFetch.ts`.
 - **Gmail / Google Ads OAuth now use a one-time `state`** (`lib/oauth-state.ts`); the callbacks reject anything they didn't start. Connect buttons call `POST /api/{gmail,ads}/auth` and navigate to the returned URL.
 - **Firestore rules locked down**: `stores/**` and `venue-settings/**` are staff-only; `tabs` and `stays` (customer names, guest phones) are no longer public; `website-orders` creates are validated (pending only, own `userId` only, fixed field set), listing is staff or own-`userId` only; CMS writes are staff-only.
-- **Outscraper API key moved out of the public `venue-settings/google-reviews` doc** into staff-only `venue-settings/google-reviews-config`.
+- **Outscraper API key moved out of the public `venue-settings/google-reviews` doc** into server-only `venue-settings/google-reviews-config`.
+- **`venue-settings/*` is Admin-SDK only** (no client read/write, not even staff), so OAuth refresh tokens and API keys can't be read from devtools or swapped. Only `google-reviews` stays publicly readable. `page-content` writes are Admin-only too (via `/api/pages`, where `llms` is manager-only).
+- **Staff logins bind only by explicit `firebaseUid` or a VERIFIED email** (staff-access route + seed script); anyone can register an unverified account with a staff member's email.
+- **Role changes reach the allow-list only when a manager changes them in the Staff dialog**; a role edited into the (client-writable) staff slice is never propagated. Login trusts `staff-access.staffId` first.
+- **Web café orders are charged catalogue prices** (`lib/domain/webOrders.ts`); unknown/archived products and bad quantities are skipped and flagged to staff instead of using the customer-supplied price/name.
+- Public order fields are size-capped in the rules (notes 2000, email/phone 200, items ≤ 50).
 ### Added
-- `scripts/seed-staff-access.mjs` — seeds the allow-list from the staff slice (dry run by default, `--write` to apply). Never grants manager to anyone not already a manager in the slice, prints the full list for review, and moves the legacy Outscraper key.
-- Firestore rules tests (`tests/rules`, emulator in Docker) and an end-to-end API smoke test (`tests/api/run.sh`).
+- `scripts/seed-staff-access.mjs` — seeds the allow-list from the staff slice (dry run by default, `--write` to apply). Never grants manager to anyone not already a manager in the slice, prints every entry (role, login email, provider, login created, last sign-in, record created) with suspicion flags (recent login, login created long before/after the record, no audit entry, non-password), lists staff left unbound, and moves the legacy Outscraper key.
+- Firestore rules tests (`npm run test:rules`), end-to-end API smoke test (`npm run test:api`), unit test for web-order pricing (`npm run test:unit`).
 
 ## [1.12.35] - 2026-08-19
 ### Fixed

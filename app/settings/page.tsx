@@ -14,14 +14,21 @@ import { newId } from '@/lib/domain/id';
 import type { DayOfWeek, GoogleReview, GoogleReviewSettings, ModifierGroup, ModifierOption, ReviewTag, Settings, SocialLink, Staff, StaffRole } from '@/lib/types';
 import { authFetch } from '@/lib/authFetch';
 
-/** Sync a staff member's login role/active flag to the server allow-list (staff-access). */
-async function syncStaffAccess(s: Staff, active: boolean): Promise<boolean> {
+/**
+ * Sync a staff member's login to the server allow-list (staff-access).
+ * `role` is sent ONLY when the manager explicitly changed it in the dialog —
+ * the staff slice is client-writable, so a role found there (possibly
+ * self-edited) is never propagated. Without `role` the server keeps the
+ * existing allow-list role (new entries default to 'staff').
+ */
+async function syncStaffAccess(s: Staff, opts: { active: boolean; role?: Staff['role'] }): Promise<boolean> {
   const res = await authFetch('/api/staff/access', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'update', staffId: s.id, name: s.name, email: s.contact?.email,
-      uid: s.firebaseUid, role: s.role === 'manager' ? 'manager' : 'staff', active,
+      uid: s.firebaseUid, active: opts.active,
+      ...(opts.role ? { role: opts.role === 'manager' ? 'manager' : 'staff' } : {}),
     }),
   });
   if (res.ok) return true;
@@ -122,14 +129,16 @@ export default function SettingsPage() {
     if (s.id === me?.id) { toast.error("Can't archive yourself"); return; }
     const ok = await confirm({ title: `Archive ${s.name}?`, requireManagerPin: true, danger: true, confirmLabel: 'Archive' });
     if (!ok) return;
-    if (!(await syncStaffAccess(s, false))) return;
+    if (!(await syncStaffAccess(s, { active: false }))) return;
     getStore().staff.set(prev => prev.map(x => x.id === s.id ? { ...x, archived: true } : x));
     getStore().log('staff.delete', s.name, me?.id);
     toast.success('Archived');
   }
 
   async function saveStaff(updated: Staff) {
-    if (!(await syncStaffAccess(updated, !updated.archived))) return;
+    // Only a role change made in this dialog goes to the server allow-list.
+    const roleChanged = editingStaff != null && updated.role !== editingStaff.role;
+    if (!(await syncStaffAccess(updated, { active: !updated.archived, ...(roleChanged ? { role: updated.role } : {}) }))) return;
     getStore().staff.set(prev => prev.map(x => x.id === updated.id ? updated : x));
     getStore().log('staff.update', updated.name, me?.id);
     toast.success('Staff updated');

@@ -105,12 +105,25 @@ for (const [who, db] of Object.entries({ staff, manager })) {
       await assertSucceeds(setDoc(doc(db(), `stores/default/slices/${s}`), { v: 1, serialized: '[]' }));
     }
     await assertSucceeds(getDocs(collection(db(), 'stores/default/tab-archive')));
-    await assertSucceeds(getDoc(doc(db(), 'venue-settings/gmail-prod')));
     await assertSucceeds(getDocs(collection(db(), 'website-orders')));
     await assertSucceeds(updateDoc(doc(db(), 'website-orders/wo_1_aaaaaa'), { status: 'accepted' }));
     await assertSucceeds(setDoc(doc(db(), 'blog-posts/x'), { status: 'draft' }));
     await assertSucceeds(getDoc(doc(db(), 'blog-posts/draft')));
     await assertSucceeds(getDocs(collection(db(), 'staff-access')));
+  });
+  test(`${who}: cannot read or write venue-settings secrets (Admin SDK only)`, async () => {
+    for (const d of ['gmail-prod', 'google-ads-prod', 'openai', 'google-reviews-config', 'oauth-state']) {
+      await assertFails(getDoc(doc(db(), `venue-settings/${d}`)));
+      await assertFails(setDoc(doc(db(), `venue-settings/${d}`), { refreshToken: 'attacker' }));
+    }
+    await assertFails(getDocs(collection(db(), 'venue-settings')));
+    await assertSucceeds(getDoc(doc(db(), 'venue-settings/google-reviews')));
+    await assertFails(setDoc(doc(db(), 'venue-settings/google-reviews'), { reviews: [] }));
+  });
+  test(`${who}: cannot write page-content directly (llms.txt included)`, async () => {
+    await assertFails(setDoc(doc(db(), 'page-content/llms'), { content: 'x' }));
+    await assertFails(setDoc(doc(db(), 'page-content/home'), { a: 1 }));
+    await assertSucceeds(getDoc(doc(db(), 'page-content/llms')));
   });
   test(`${who}: still cannot write staff-access from a client`, async () => {
     await assertFails(setDoc(doc(db(), 'staff-access/cust1'), { role: 'manager', active: true }));
@@ -148,4 +161,17 @@ test('orders: customer can list only their own orders (by userId)', async () => 
   if (mine.size !== 1) throw new Error(`expected 1 own order, got ${mine.size}`);
   await assertFails(getDocs(query(collection(customer(), 'website-orders'), where('userId', '==', 'cust2'))));
   await assertFails(getDocs(query(collection(customer(), 'website-orders'), where('customerEmail', '==', 'b@x'))));
+});
+
+test('orders: public field size caps', async () => {
+  const big = n => 'x'.repeat(n);
+  await assertSucceeds(setDoc(doc(nobody(), 'website-orders/wo_c1'), order('wo_c1', { notes: big(2000), customerEmail: big(200), customerPhone: big(200) })));
+  await assertFails(setDoc(doc(nobody(), 'website-orders/wo_c2'), order('wo_c2', { notes: big(2001) })));
+  await assertFails(setDoc(doc(nobody(), 'website-orders/wo_c3'), order('wo_c3', { customerEmail: big(201) })));
+  await assertFails(setDoc(doc(nobody(), 'website-orders/wo_c4'), order('wo_c4', { customerPhone: big(201) })));
+  await assertFails(setDoc(doc(nobody(), 'website-orders/wo_c5'), order('wo_c5', { customerName: big(201) })));
+  const item = { productId: 'p', name: 'Latte', price: 90, qty: 1, note: null };
+  await assertSucceeds(setDoc(doc(nobody(), 'website-orders/wo_c6'), order('wo_c6', { items: Array(50).fill(item) })));
+  await assertFails(setDoc(doc(nobody(), 'website-orders/wo_c7'), order('wo_c7', { items: Array(51).fill(item) })));
+  await assertFails(setDoc(doc(nobody(), 'website-orders/wo_c8'), order('wo_c8', { notes: { $gt: 1 } })));
 });

@@ -51,12 +51,16 @@ const passedGate = r => !GATE_ERRORS.includes(r.json?.error);
 let uids = {};
 
 before(async () => {
-  for (const [k, email] of Object.entries({ manager: 'manager@denz.test', staff: 'staff@denz.test', customer: 'customer@denz.test', archived: 'old@denz.test' })) {
-    uids[k] = (await auth.createUser({ email, password: PW })).uid;
+  for (const [k, email] of Object.entries({ manager: 'manager@denz.test', staff: 'staff@denz.test', customer: 'customer@denz.test', archived: 'old@denz.test', unverified: 'una@denz.test', verified: 'vera@denz.test' })) {
+    uids[k] = (await auth.createUser({ email, password: PW, emailVerified: k === 'verified' })).uid;
   }
   const staffSlice = [
     { id: 'st_m', name: 'Mia Manager', role: 'manager', initials: 'MM', pinHash: 'x', pinSalt: 'x', contact: { email: 'manager@denz.test' }, firebaseUid: uids.manager },
-    { id: 'st_s', name: 'Sam Staff', role: 'staff', initials: 'SS', pinHash: 'x', pinSalt: 'x', contact: { email: 'staff@denz.test' } }, // legacy: no uid, matched by email
+    { id: 'st_s', name: 'Sam Staff', role: 'staff', initials: 'SS', pinHash: 'x', pinSalt: 'x', contact: { email: 'staff@denz.test' }, firebaseUid: uids.staff },
+    // Legacy email-only records: bound ONLY if that login's email is verified.
+    // (Una's login could just as well be a customer who registered with her email.)
+    { id: 'st_u', name: 'Una Unverified', role: 'manager', initials: 'UU', pinHash: 'x', pinSalt: 'x', contact: { email: 'una@denz.test' } },
+    { id: 'st_v', name: 'Vera Verified', role: 'staff', initials: 'VV', pinHash: 'x', pinSalt: 'x', contact: { email: 'vera@denz.test' } },
     { id: 'st_a', name: 'Old Manager', role: 'manager', initials: 'OM', pinHash: 'x', pinSalt: 'x', contact: { email: 'old@denz.test' }, firebaseUid: uids.archived, archived: true },
     { id: 'st_n', name: 'No Login', role: 'staff', initials: 'NL', pinHash: 'x', pinSalt: 'x' },
   ];
@@ -72,6 +76,11 @@ test('seed script: dry run writes nothing', () => {
   assert.match(out, /DRY RUN/);
   assert.match(out, /Mia Manager/);
   assert.match(out, /manager → staff/);
+  assert.match(out, /Una Unverified.*UNBOUND — login email not verified/);
+  assert.match(out, /left UNBOUND[\s\S]*Una Unverified/);
+  assert.match(out, /FLAGGED[\s\S]*RECENT/, 'freshly created logins are flagged');
+  assert.match(out, /NO_AUDIT_CREATE/);
+  for (const field of ['login created', 'last sign-in', 'record created', 'grant:']) assert.ok(out.includes(field), `prints ${field}`);
   assert.ok(!out.includes('outscraper-test-key'), 'script must not print secrets');
 });
 
@@ -85,6 +94,8 @@ test('seed script: --write grants only slice roles, deactivates archived, moves 
   assert.equal((await get('staff')).role, 'staff', 'escalated entry must be downgraded to the slice role');
   assert.equal((await get('archived')).active, false);
   assert.equal(await get('customer'), undefined, 'website customer must not be allow-listed');
+  assert.equal(await get('unverified'), undefined, 'unverified email must not be bound (would have been a manager)');
+  assert.equal((await get('verified')).role, 'staff', 'verified email login is bound');
   const pub = (await db.doc('venue-settings/google-reviews').get()).data();
   const priv = (await db.doc('venue-settings/google-reviews-config').get()).data();
   assert.equal(pub.apiKey, undefined);
@@ -203,4 +214,33 @@ test('reviews settings never return the key and keep it out of the public doc', 
   const g = await call('GET', '/api/reviews/settings', 'manager');
   assert.equal(g.json.hasKey, true);
   assert.ok(!JSON.stringify(g.json).includes('new-outscraper-key'));
+});
+
+test('staff admin: email-only binding requires a verified email; omitted role keeps the allow-list role', async () => {
+  // Unverified login with a staff member's email → not bound
+  const r1 = await call('POST', '/api/staff/access', 'manager',
+    { action: 'update', staffId: 'st_u', name: 'Una Unverified', email: 'una@denz.test', role: 'manager', active: true });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.json.uid, null);
+  assert.equal((await db.doc(`staff-access/${uids.unverified}`).get()).exists, false);
+  tokens.unverified = await signInToken('una@denz.test');
+  assert.equal((await call('GET', '/api/blog/posts', 'unverified')).json?.error, 'not_staff');
+
+  // Edit without `role` (e.g. a name change, or a role the staff member self-edited in the slice)
+  // must not change the server-side role.
+  const r2 = await call('POST', '/api/staff/access', 'manager',
+    { action: 'update', staffId: 'st_s', name: 'Sam S.', uid: uids.staff, active: true });
+  assert.equal(r2.status, 200);
+  assert.equal((await db.doc(`staff-access/${uids.staff}`).get()).data().role, 'staff');
+  assert.equal((await call('GET', '/api/gmail/labels', 'staff')).json?.error, 'forbidden');
+  // Explicit manager change from the dialog does apply
+  await call('POST', '/api/staff/access', 'manager', { action: 'update', staffId: 'st_s', name: 'Sam S.', uid: uids.staff, role: 'manager', active: true });
+  assert.equal((await db.doc(`staff-access/${uids.staff}`).get()).data().role, 'manager');
+  await call('POST', '/api/staff/access', 'manager', { action: 'update', staffId: 'st_s', name: 'Sam S.', uid: uids.staff, role: 'staff', active: true });
+});
+
+test('venue-settings secrets still work through the API (Admin SDK) after the rules lock-down', async () => {
+  const r = await call('GET', '/api/settings/openai', 'manager');
+  assert.equal(r.status, 200);
+  assert.equal(typeof r.json.hasKey, 'boolean');
 });

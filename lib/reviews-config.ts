@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────
 // Google Reviews config lives in TWO docs:
 //   venue-settings/google-reviews         PUBLIC read (website shows reviews)
-//   venue-settings/google-reviews-config  staff-only: Outscraper apiKey
+//   venue-settings/google-reviews-config  Admin SDK only: Outscraper apiKey
 // The apiKey used to sit in the public doc; readConfig() still falls back to
 // it and moveLegacyKey() deletes it from the public doc on the next save/fetch.
 // ─────────────────────────────────────────────────────────────────

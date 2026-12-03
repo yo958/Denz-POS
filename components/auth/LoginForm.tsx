@@ -50,11 +50,19 @@ export function LoginForm({ onLogin }: { onLogin: () => void }) {
       } catch { access = undefined; }
 
       const allowListed = access === undefined ? null : access?.active === true;
+
+      if (allowListed === true && access?.staffId) {
+        // The server allow-list says which staff record this login is — trust
+        // that over any uid/email match in the (client-writable) staff slice.
+        setCurrentStaffId(access.staffId);
+        onLogin();
+        return;
+      }
       // On a fresh device the staff slice may still be syncing — wait briefly.
       const member = allowListed === false ? undefined : await findStaff(uid, mail);
 
       if (allowListed === true || (allowListed === null && member)) {
-        setCurrentStaffId(member?.id ?? access?.staffId ?? null);
+        setCurrentStaffId(member?.id ?? null);
         onLogin();
       } else {
         // Not a staff login (e.g. a website customer account). There is no

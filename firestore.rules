@@ -15,6 +15,11 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/staff-access/$(request.auth.uid)).data.active == true;
     }
 
+    // Optional public string field: absent, null, or a string no longer than `max`.
+    function optStr(data, field, max) {
+      return data.get(field, null) == null || (data[field] is string && data[field].size() <= max);
+    }
+
     match /staff-access/{uid} {
       // A user may read their own entry (the POS login form checks it); staff may read all.
       allow read: if (signedIn() && request.auth.uid == uid) || isStaff();
@@ -46,7 +51,14 @@ service cloud.firestore {
              'nights', 'checkOut', 'createdAt'])
         && request.resource.data.type in ['cafe', 'coworking', 'room-enquiry', 'room']
         && request.resource.data.customerName is string
-        && request.resource.data.customerName.size() <= 200;
+        && request.resource.data.customerName.size() <= 200
+        && optStr(request.resource.data, 'customerEmail', 200)
+        && optStr(request.resource.data, 'customerPhone', 200)
+        && optStr(request.resource.data, 'notes', 2000)
+        && optStr(request.resource.data, 'tableOrSpace', 200)
+        && optStr(request.resource.data, 'duration', 100)
+        && (request.resource.data.get('items', null) == null
+             || (request.resource.data.items is list && request.resource.data.items.size() <= 50));
       // Single-doc read by its unguessable id → the /order/[id] status page.
       allow get: if true;
       // Listing: staff see all; a customer sees only orders tagged with their uid.
@@ -55,9 +67,12 @@ service cloud.firestore {
       allow update, delete: if isStaff();
     }
 
-    // ── Venue settings (OAuth tokens, API keys, caches) — staff only ──────
+    // ── Venue settings (OAuth tokens, API keys, caches) — Admin SDK only ──
+    // No client (not even staff) may read or write these: the POS reaches them
+    // only through manager-gated API routes, so a barista can't lift the Gmail /
+    // Ads refresh tokens or OpenAI key from devtools, or swap in their own Google account.
     match /venue-settings/{docId} {
-      allow read, write: if isStaff();
+      allow read, write: if false;
     }
     // Google Reviews (public list; the Outscraper key lives in google-reviews-config)
     match /venue-settings/google-reviews {
@@ -81,9 +96,10 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isStaff();
     }
+    // Written only via POS /api/pages/[slug] (staff; llms.txt is manager-only there).
     match /page-content/{pageId} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if false;
     }
   }
 }
