@@ -5,7 +5,9 @@ import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useSearchParams } from 'next/navigation';
 import { BedDouble, User, CalendarDays, Receipt, LogOut, Plus, Pencil, Archive, ArchiveRestore, Trash2, X } from 'lucide-react';
-import { useProducts, useStays, useTabs, useCurrentStaff, useSettings } from '@/lib/hooks/useStore';
+import { useProducts, useStays, useCurrentStaff, useSettings } from '@/lib/hooks/useStore';
+import { useTabsSince } from '@/lib/hooks/useTabsSince';
+import type { Tab } from '@/lib/types';
 import { fmtCur } from '@/lib/format';
 import { getStore } from '@/lib/store/store';
 import { newId } from '@/lib/domain/id';
@@ -23,7 +25,7 @@ import { doc, setDoc, deleteField } from 'firebase/firestore';
 export default function RoomsPage() {
   const products     = useProducts();
   const stays        = useStays();
-  const tabs         = useTabs();
+  const { tabs }     = useFolioTabs();
   const me           = useCurrentStaff();
   const cur          = useSettings().currency;
   const store        = getStore();
@@ -648,8 +650,23 @@ function RichTextEditor({ value, onChange }: { value: string; onChange: (v: stri
   );
 }
 
+/**
+ * Tabs incl. folios that were settled before today (prepaid stays): the live
+ * set only carries today's settled tabs, so fetch the archive back to the
+ * earliest active/upcoming stay's check-in (minus 60 days for prepayment).
+ */
+function useFolioTabs(): { tabs: Tab[] } {
+  const stays = useStays();
+  const earliest = stays
+    .filter(s => s.status === 'active')
+    .reduce((m, s) => Math.min(m, new Date(s.checkInAt).getTime()), Infinity);
+  const DAY = 86_400_000;
+  const since = Number.isFinite(earliest) ? Math.floor((earliest - 60 * DAY) / DAY) * DAY : null;
+  return useTabsSince(since);
+}
+
 function FolioPanel({ stay, onClose }: { stay: Stay | null; onClose: () => void }) {
-  const tabs = useTabs();
+  const { tabs } = useFolioTabs();
   const cur = useSettings().currency;
   if (!stay) return null;
   const folio = tabs.find(t => t.id === stay.folioTabId);

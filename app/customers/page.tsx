@@ -6,7 +6,8 @@ import {
   Star, Search, X, Coffee, Monitor, BedDouble, Clock, TrendingUp,
   ShoppingBag, DollarSign, Printer, CreditCard, QrCode, Banknote,
 } from 'lucide-react';
-import { useCustomers, useCurrentStaff, useTabs, useSettings } from '@/lib/hooks/useStore';
+import { useCustomers, useCurrentStaff, useSettings } from '@/lib/hooks/useStore';
+import { useTabsSince } from '@/lib/hooks/useTabsSince';
 import { getStore } from '@/lib/store/store';
 import { newId } from '@/lib/domain/id';
 import { confirm } from '@/components/ui/confirm-dialog';
@@ -42,7 +43,7 @@ function CustomerDetailPanel({ customer, onClose, onEdit, cur }: {
 }) {
   const settings  = useSettings();
   const taxRate   = settings.taxEnabled === false ? 0 : settings.taxRate;
-  const allTabs   = useTabs();
+  const { tabs: allTabs } = useTabsSince(0);
   const initials  = customer.name.split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase() || '?';
 
   const { openTabs, pastTabs, stats } = useMemo(() => {

@@ -6,6 +6,7 @@ import { AuthShell } from '@/components/auth/AuthShell';
 import { ToastViewport } from '@/components/ui/toast';
 import { ConfirmHost } from '@/components/ui/confirm-dialog';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
+import { SyncStatusBanner } from '@/components/shell/SyncStatusBanner';
 
 const inter = Inter({
   variable: '--font-sans',
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AuthShell>
             <ErrorBoundary>{children}</ErrorBoundary>
           </AuthShell>
+          <SyncStatusBanner />
           <ToastViewport />
           <ConfirmHost />
         </ThemeProvider>

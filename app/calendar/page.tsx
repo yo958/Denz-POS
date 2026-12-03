@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Monitor, BedDouble, CalendarDays, X, ExternalLink } from 'lucide-react';
 import { collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { useCurrentStaff, useSpaces, useStays, useProducts, useTabs, useSettings } from '@/lib/hooks/useStore';
+import { useCurrentStaff, useSpaces, useStays, useProducts, useSettings } from '@/lib/hooks/useStore';
+import { useTabsSince } from '@/lib/hooks/useTabsSince';
 import { PERIOD_DURATION_MS, PERIOD_LABEL } from '@/components/coworking/CheckInDialog';
 import { tabGrandTotal, lineEffectiveUnitPrice, modifiersSummary } from '@/lib/domain/tabs';
 import { fmtCur } from '@/lib/format';
@@ -240,11 +241,13 @@ export default function CalendarPage() {
   const allSpaces   = useSpaces();
   const allStays    = useStays();
   const allProducts = useProducts();
-  const allTabs     = useTabs();
   const settings    = useSettings();
   const openingHours = (settings?.venue?.openingHours ?? {}) as Record<string, { closed?: boolean }>;
 
   const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(new Date()));
+  // Bookings run up to a year, so fetch archived tabs paid up to 366 days
+  // before the viewed week (on demand, memory only).
+  const { tabs: allTabs } = useTabsSince(new Date(weekStart).getTime() - 366 * 86_400_000);
   const [view, setView]           = useState<'grid' | 'list'>('grid');
   const [webOrders, setWebOrders] = useState<PendingWebOrder[]>([]);
   const [selectedTabId, setSelectedTabId] = useState<string | null>(null);

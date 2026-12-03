@@ -5,7 +5,8 @@
 import type {
   AuditEntry, KitchenTicket, ModifierGroup, Product, Settings, Shift, Staff, Stay, Tab,
 } from '../types';
-import { getStore } from './store';
+import { getStore, mergeTabs } from './store';
+import { fetchArchivedTabsSince } from './tabArchive';
 import { json } from './storage';
 
 const SCHEMA = 1;
@@ -51,8 +52,17 @@ export function exportBackupAsString(): string {
   return json.stringify(exportBackup());
 }
 
-export function downloadBackup() {
-  const blob = new Blob([exportBackupAsString()], { type: 'application/json' });
+/** Full backup including archived tab history (fetched on demand — the
+ *  archive is no longer kept in the local store). */
+export async function downloadBackup() {
+  const backup = exportBackup();
+  try {
+    const archived = await fetchArchivedTabsSince(0);
+    backup.data.tabs = mergeTabs(archived, backup.data.tabs);
+  } catch (e) {
+    console.warn('[backup] archive fetch failed — exporting live tabs only', e);
+  }
+  const blob = new Blob([json.stringify(backup)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

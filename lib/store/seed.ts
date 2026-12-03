@@ -43,7 +43,9 @@ export const SEED_PRODUCTS: Product[] = [
 const now = new Date();
 const minsAgo = (m: number) => new Date(now.getTime() - m * 60_000);
 
-export const SEED_TABS: Tab[] = [
+/** Demo tabs. NEVER used in production: tabs merge across devices (union),
+ *  so a fresh or cleared phone would push these mock tabs into the live data. */
+export const SEED_TABS: Tab[] = process.env.NODE_ENV === 'production' ? [] : [
   {
     id: 't1', customerName: 'Emma K.', type: 'cafe', label: 'Table 4',
     openedAt: minsAgo(34), status: 'open',
