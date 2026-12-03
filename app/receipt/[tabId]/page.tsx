@@ -1,6 +1,8 @@
 'use client';
 
-import { use, useEffect, useRef } from 'react';
+import { use, useEffect, useRef, useState } from 'react';
+import { fetchArchivedTab } from '@/lib/store/tabArchive';
+import type { Tab } from '@/lib/types';
 import { useTabs, useSettings } from '@/lib/hooks/useStore';
 import { fmtCur } from '@/lib/format';
 import {
@@ -13,7 +15,16 @@ export default function ReceiptPage({ params }: { params: Promise<{ tabId: strin
   const { tabId } = use(params);
   const tabs = useTabs();
   const settings = useSettings();
-  const tab = tabs.find(t => t.id === tabId);
+  const liveTab = tabs.find(t => t.id === tabId);
+  // Older receipts aren't in the live set — fetch that one tab from the archive.
+  const [archivedTab, setArchivedTab] = useState<Tab | null>(null);
+  useEffect(() => {
+    if (liveTab) return;
+    let cancelled = false;
+    fetchArchivedTab(tabId).then(t => { if (!cancelled) setArchivedTab(t); });
+    return () => { cancelled = true; };
+  }, [liveTab, tabId]);
+  const tab = liveTab ?? archivedTab ?? undefined;
   const printedRef = useRef(false);
 
   useEffect(() => {

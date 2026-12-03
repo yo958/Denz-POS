@@ -3,14 +3,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, Receipt, Coffee, Monitor, BedDouble, RotateCcw, Trash2, X, Printer, Tag, CreditCard, QrCode, Banknote, Star, Check, Pencil, UserPlus, UserCheck, ExternalLink } from 'lucide-react';
-import { useTabs, useSettings, useCurrentStaff, useCustomers } from '@/lib/hooks/useStore';
+import { useSettings, useCurrentStaff, useCustomers } from '@/lib/hooks/useStore';
+import { useTabsSince, daysAgoMidnightMs } from '@/lib/hooks/useTabsSince';
 import {
   tabDiscountAmount, tabTax, tabGrandTotal, tabCardFee,
   tabRefundedAmount, lineUnitPrice, lineEffectiveUnitPrice, effectiveQty, modifiersSummary, CARD_FEE_RATE,
   formatTime, formatDate,
 } from '@/lib/domain/tabs';
 import { fmtCur } from '@/lib/format';
-import { getStore } from '@/lib/store/store';
+import { adoptTab, getStore } from '@/lib/store/store';
 import { confirm } from '@/components/ui/confirm-dialog';
 import { newId } from '@/lib/domain/id';
 import { CustomerPicker } from '@/components/customers/CustomerPicker';
@@ -115,6 +116,7 @@ function OrderDetailPanel({ tab, onClose, onDelete, onReopenInPOS, cur, isManage
         }
       }
     }
+    adoptTab(tab);
     getStore().tabs.set(prev => prev.map(t => t.id === tab.id ? {
       ...t,
       customerName:   editName.trim(),
@@ -155,11 +157,13 @@ function OrderDetailPanel({ tab, onClose, onDelete, onReopenInPOS, cur, isManage
     const name = linkName.trim() || tab.customerName;
     if (linkCustomerId) {
       // Link to existing customer
+      adoptTab(tab);
       getStore().tabs.set(prev => prev.map(t => t.id === tab.id ? { ...t, customerId: linkCustomerId, customerName: customers.find(c => c.id === linkCustomerId)?.name ?? t.customerName } : t));
     } else {
       // Create a new customer from tab data
       const id = newId('cust');
       getStore().customers.set(prev => [...prev, { id, name, createdAt: new Date() }]);
+      adoptTab(tab);
       getStore().tabs.set(prev => prev.map(t => t.id === tab.id ? { ...t, customerId: id, customerName: name } : t));
     }
     setShowLink(false);
@@ -511,7 +515,9 @@ function OrderDetailPanel({ tab, onClose, onDelete, onReopenInPOS, cur, isManage
 
 export default function HistoryPage() {
   const me           = useCurrentStaff();
-  const tabs         = useTabs();
+  // Older tabs come from the archive on demand, 30 days at a time.
+  const [historyDays, setHistoryDays] = useState(30);
+  const { tabs, loading: historyLoading } = useTabsSince(daysAgoMidnightMs(historyDays));
   const cur          = useSettings().currency;
   const router       = useRouter();
   const searchParams = useSearchParams();
@@ -527,6 +533,7 @@ export default function HistoryPage() {
     if (tabs.find(t => t.id === id)) setSelectedId(id);
   }, [searchParams, tabs]);
   function toggleReceived(tab: Tab) {
+    adoptTab(tab);
     getStore().tabs.set(prev =>
       prev.map(t => t.id === tab.id ? { ...t, paymentReceived: !t.paymentReceived } : t)
     );
@@ -548,6 +555,7 @@ export default function HistoryPage() {
       danger: true,
     });
     if (!ok) return;
+    adoptTab(tab);
     getStore().tabs.set(prev => prev.filter(t => t.id !== tab.id));
     if (selectedId === tab.id) setSelectedId(null);
   }
@@ -559,6 +567,7 @@ export default function HistoryPage() {
       confirmLabel: 'Reopen',
     });
     if (!ok) return;
+    adoptTab(tab);
     getStore().tabs.set(prev => prev.map(t => t.id === tab.id ? {
       ...t,
       status: 'open',
@@ -731,6 +740,19 @@ export default function HistoryPage() {
             </section>
           );
         })}
+        <div className="flex flex-col items-center gap-2 pt-2 pb-6">
+          <p className="text-xs text-muted-foreground">
+            {historyLoading ? 'Loading older orders…' : `Showing the last ${historyDays} days`}
+          </p>
+          <button
+            onClick={() => setHistoryDays(d => d + 30)}
+            disabled={historyLoading}
+            data-testid="history-load-older"
+            className="h-8 px-4 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50 cursor-pointer"
+          >
+            Load 30 more days
+          </button>
+        </div>
       </div>
 
       {selected && (

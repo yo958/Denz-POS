@@ -15,7 +15,9 @@ import {
 import { newId } from '../domain/id';
 import { db, ensureAuth } from '../firebase';
 import { doc } from 'firebase/firestore';
-import { loadArchive, upsertSettledTabs } from './tabArchive';
+import { isArchived, upsertSettledTabs } from './tabArchive';
+import { businessDayStartMs } from '../domain/businessDay';
+import { slimTab, slimTabs } from './tabSlim';
 
 const FS = (name: string) => doc(db, 'stores', 'default', 'slices', name);
 
@@ -82,38 +84,70 @@ export function mergeTabs(remote: Tab[], local: Tab[]): Tab[] {
     byId.set(t.id, cur ? reconcileTab(cur, t) : t);
   }
   const cutoff = Date.now() - TOMBSTONE_TTL_MS;
-  return [...byId.values()].filter(t => !(t.deleted && tabStamp(t) < cutoff));
+  // Slim on read/merge too, so legacy copies that still embed product images
+  // (or full-body tombstones) shrink everywhere as soon as they're seen.
+  return [...byId.values()]
+    .filter(t => !(t.deleted && tabStamp(t) < cutoff))
+    .map(slimTab);
 }
 
-/** Settled tabs paid within this window stay in the live-synced document (so a
- *  just-closed tab shows on the other device instantly and end-of-shift reports
- *  work off the live set). Older settled tabs live only in the per-document
- *  archive — see tabArchive.ts. */
-const LIVE_PAID_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
-
 /**
- * Does this tab belong in the small, real-time-synced `tabs` document?
- * Everything that is operationally live stays; immutable old history is dropped
- * from the sync payload (it's preserved in the archive collection and folded
- * back into the cache on load). This is what keeps the live document from ever
- * approaching Firestore's 1 MB per-document limit again.
+ * Does this tab belong in the small, real-time-synced `tabs` document — i.e. is
+ * it part of what every device loads on open? JD's rule: open tabs plus tabs
+ * closed today. Concretely:
+ *   - every open tab;
+ *   - tabs settled since the start of the business day (local midnight in the
+ *     venue's timezone, default Asia/Bangkok) — or since the current shift
+ *     opened, if a shift is still open from before midnight, so the Z report
+ *     stays complete;
+ *   - settled desk/room bookings that are still running (`bookingEndsAt` in
+ *     the future): a monthly desk paid last week still occupies the desk, and
+ *     the coworking board and website availability read it from here;
+ *   - older settled tabs edited/refunded today (Z report counts refunds by time);
+ *   - recent tombstones, so deletions propagate.
+ * Everything else lives only in the per-document archive and is fetched on
+ * demand by the screens that need it (Reports, History, Customers, …).
+ *
+ * Must be deterministic across devices (no per-device state), otherwise two
+ * devices would keep rewriting the document with different working sets.
  */
-function keepInLiveSync(t: Tab, now: number): boolean {
-  if (t.status === 'open') return true;
+function liveWindowStartMs(now: number): number {
+  const tz = _store?.settings.get()?.venue?.timezone || 'Asia/Bangkok';
+  const dayStart = businessDayStartMs(tz, now);
+  const shift = _store?.shift.get();
+  const shiftOpen = shift && !shift.closedAt ? new Date(shift.openedAt as unknown as string).getTime() : NaN;
+  return Number.isFinite(shiftOpen) ? Math.min(dayStart, shiftOpen) : dayStart;
+}
+
+function keepInLiveSync(t: Tab, now: number, windowStart: number): boolean {
   if (t.deleted) return tabStamp(t) >= now - TOMBSTONE_TTL_MS; // keep tombstone until it can propagate
+  if (t.status === 'open') return true;
   if (t.status === 'paid' || t.status === 'refunded') {
-    // An active desk/room booking is still live regardless of when it was paid.
     if (t.bookingEndsAt && new Date(t.bookingEndsAt as unknown as string).getTime() > now) return true;
     const paidMs = t.paidAt ? new Date(t.paidAt as unknown as string).getTime() : tabStamp(t);
-    return paidMs >= now - LIVE_PAID_WINDOW_MS;
+    // Settled today, OR touched today (e.g. an older tab refunded/edited
+    // during this shift — the Z report counts refunds by refund time).
+    return paidMs >= windowStart || tabStamp(t) >= windowStart;
   }
   return true; // unknown status — keep, to be safe
 }
 
-/** Firestore write transform for the tabs slice: sync only the working set. */
-function tabsFirestoreTransform(tabs: Tab[]): Tab[] {
+/** The live working set (slimmed) — what's synced in the `tabs` document. */
+function tabsLiveSet(tabs: Tab[]): Tab[] {
   const now = Date.now();
-  return tabs.filter(t => keepInLiveSync(t, now));
+  const windowStart = liveWindowStartMs(now);
+  return slimTabs(tabs.filter(t => keepInLiveSync(t, now, windowStart)));
+}
+
+/** What THIS device keeps in localStorage: the live set, plus any settled tab
+ *  whose archive copy this device hasn't confirmed yet (so a failed archive
+ *  write can never lose a paid tab). The archive itself is never stored. */
+function tabsLocalSet(tabs: Tab[]): Tab[] {
+  const now = Date.now();
+  const windowStart = liveWindowStartMs(now);
+  return slimTabs(tabs.filter(t =>
+    keepInLiveSync(t, now, windowStart) ||
+    (!t.deleted && (t.status === 'paid' || t.status === 'refunded') && !isArchived(t))));
 }
 
 class Store {
@@ -135,9 +169,10 @@ class Store {
   readonly tabs     = new StorageSlice<Tab[]>(
     'denz.tabs', CURRENT_SCHEMA, () => SEED_TABS,
     undefined,                // migrate
-    tabsFirestoreTransform,   // firestoreTransform — sync only the live working set
+    tabsLiveSet,              // firestoreTransform — sync only the live working set
     undefined,                // firestoreRecvMerge
     mergeTabs,                // entityMerge — per-tab conflict resolution across devices
+    tabsLocalSet,             // localTransform — keep phones well under their storage quota
   );
   readonly stays    = new StorageSlice<Stay[]>('denz.stays',     CURRENT_SCHEMA, () => SEED_STAYS);
   readonly shift    = new StorageSlice<Shift | null>('denz.shift', CURRENT_SCHEMA, () => SEED_SHIFT);
@@ -175,6 +210,12 @@ class Store {
     // Auto-stamp tab mutations (must run before the BroadcastChannel wrap so
     // that wrap composes on top of the stamping set).
     this.applyTabStamping();
+    // Archive every settled tab this device sees — its own payments AND ones
+    // merged in from other devices (also backfills deleted stubs from
+    // tombstones). Idempotent + deduped, so it's cheap on every change.
+    this.tabs.subscribe(() => {
+      try { upsertSettledTabs(this.tabs.get()); } catch { /* never block */ }
+    });
 
     // Connect all slices to Firestore after anonymous auth is ready
     if (typeof window !== 'undefined') {
@@ -194,13 +235,8 @@ class Store {
         this.bills.connectFirestore(FS('bills'));
         this.billTags.connectFirestore(FS('billTags'));
 
-        // Fold immutable settled-tab history (stored as individual documents in
-        // the tab-archive collection) into the tabs cache so History / Reports /
-        // Customers see the full picture even though the live sync document only
-        // carries the recent working set.
-        loadArchive()
-          .then(arch => { if (arch.length) this.tabs.absorb(arch); })
-          .catch(() => { /* non-fatal — live slice still works */ });
+        // The archive is NOT loaded here (v1.12.37) — screens that need older
+        // tabs query it on demand (see useTabsSince / tabArchive.ts).
         // Self-heal: make sure anything already settled in the cache is archived
         // (idempotent + deduped). New settlements are archived on mutation below.
         upsertSettledTabs(this.tabs.get());
@@ -254,14 +290,17 @@ class Store {
         // Stamp new or modified tabs (identity change signals a mutation).
         const stamped = next.map(t => {
           const old = prevById.get(t.id);
-          return old === t ? t : { ...t, updatedAt: now };
+          if (old === t) return t;
+          if (!old && adopting.has(t.id)) return slimTab(t); // see adoptTab
+          // Slim at source: new lines must not carry product photos.
+          return slimTab({ ...t, updatedAt: now });
         });
         // Any tab present before but gone now becomes a tombstone so the
         // deletion propagates instead of being silently resurrected elsewhere.
         const nextIds = new Set(next.map(t => t.id));
         const tombstones = prev
           .filter(t => !nextIds.has(t.id) && !t.deleted)
-          .map(t => ({ ...t, deleted: true, updatedAt: now }));
+          .map(t => slimTab({ ...t, deleted: true, updatedAt: now }));
         const result = tombstones.length ? [...stamped, ...tombstones] : stamped;
         // Mirror any newly-settled tab to the per-document archive so paid
         // history is durable and cross-device even after it ages out of the
@@ -291,6 +330,27 @@ class Store {
 }
 
 let _store: Store | null = null;
+/** Tab ids being adopted from the archive — inserted WITHOUT a new stamp. */
+const adopting = new Set<string>();
+
+/**
+ * Bring a tab that came from the archive (History, Customers, receipts…) into
+ * the live store before mutating it, so the usual `tabs.set(prev => prev.map…)`
+ * edit applies. The edited version is then re-archived automatically; an old
+ * settled tab won't be re-added to the live sync document.
+ */
+export function adoptTab(tab: Tab) {
+  const s = getStore();
+  if (s.tabs.get().some(t => t.id === tab.id)) return;
+  // Keep the archived version's own `updatedAt`: adopting is not an edit, and
+  // an edit made in the same millisecond must still count as newer.
+  adopting.add(tab.id);
+  try {
+    s.tabs.set(prev => prev.some(t => t.id === tab.id) ? prev : [tab, ...prev]);
+  } finally {
+    adopting.delete(tab.id);
+  }
+}
 export function getStore(): Store {
   if (!_store) _store = new Store();
   return _store;

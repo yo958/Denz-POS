@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.13.1] - 2026-12-03
+### Fixed
+- **Phone showed no open tabs / phone items sometimes never reached the computer** (reported 3 Dec, iPhone Safari). The server copy was healthy (the live tabs doc was 86 KB); the problem was on the phone.
+  - **Whole archive bulk-loaded on every open.** Every device loaded every archived paid tab (460) into memory *and* localStorage each time it opened. iOS Safari allows ~5 MB per site.
+  - **Silent failures.** Storage-quota errors and sync/listener errors were only logged to the console, so a phone could show a stale local copy with no warning.
+  - **Overwrite race.** Whole-document saves could drop the phone's new items if the computer saved right after.
+### Changed
+- **Each device now loads only the working set** (JD's rule): open tabs, tabs closed today (business day in the venue timezone, default Asia/Bangkok; extended back to the start of a still-open shift so the Z report stays complete), older tabs edited or refunded today, still-running prepaid desk/room bookings, and recent tombstones. That is all that is synced in the live document and kept in localStorage.
+- **The archive is never bulk-loaded and never stored locally.** Screens that need older tabs query `tab-archive` on demand, by date range, paginated, in memory only (`useTabsSince`):
+  - Reports: selected range, plus back to the open shift.
+  - History: the last 30 days, with a "Load 30 more days" button.
+  - Customer detail: lifetime history, fetched when the customer is opened.
+  - Calendar: the viewed week, plus one year back.
+  - Rooms: folios of active stays.
+  - Receipt: a single tab by id.
+  - Backup export: all time.
+  - Report totals verified unchanged against v1.12.35 on identical data.
+- The Reports "Refunds" list now shows refunds in the selected range. Before, it listed every refund ever, whatever the range.
+- **Listener self-heal.** When the page wakes after being backgrounded for 30 s+ with no server snapshot for 60 s, or comes back online, or after a listener error, the Firestore connection is reset once (cutting short the SDK's own reconnect backoff, up to ~1 min), and each slice resubscribes its listener and does a one-off server read and merge. The phone catches up without a manual reload (iOS kills a suspended tab's connection). Listener errors now show the banner and retry with backoff.
+- Tab saves are read-merge-write Firestore transactions: single-flight, backed off, retried on reconnect or screen wake. A device only writes when it holds something the server lacks, so devices with different working-set rules (e.g. during rollout) can't keep rewriting each other.
+- Deleting a settled tab now also marks its archive copy deleted, so it can't come back after the 30-day tombstone expires. Editing an archived tab from History brings it into the store first, so the edit applies and is re-archived.
+- Fresh / cleared devices no longer push the demo seed tabs into live data (`SEED_TABS` is empty in production).
+- Line items, tombstones and archived tabs no longer carry embedded product photos / gallery / long description.
+### Added
+- **Sync warning banner** for staff (e.g. "Not synced — keep this screen open"), shown when changes stay unsynced, there's no connection, data is too large, permission is denied, or phone storage is full.
+
 ## [1.13.0] - 2026-12-03
 ### Security
 - **Staff allow-list** (`staff-access/{uid}`, Admin SDK writes only) is now the single source of truth for who is staff and who is a manager. Firestore rules and every POS API route check it; a Firebase login on its own (website customer, anonymous, REST sign-up) no longer grants anything.

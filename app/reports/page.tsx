@@ -5,7 +5,8 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
 import { TrendingUp, TrendingDown, ShoppingBag, Clock, DollarSign, Coffee, Monitor, BedDouble, RotateCcw, CreditCard, QrCode, Banknote, Layers, Receipt, Percent } from 'lucide-react';
-import { useTabs, useShift, useSettings, useCurrentStaff, useBills, useBillTags, useProducts, useSpaces } from '@/lib/hooks/useStore';
+import { useTabsSince } from '@/lib/hooks/useTabsSince';
+import { useShift, useSettings, useCurrentStaff, useBills, useBillTags, useProducts, useSpaces } from '@/lib/hooks/useStore';
 import { fmtCur } from '@/lib/format';
 import { lineUnitPrice, lineEffectiveUnitPrice, tabGrandTotal, tabRefundedAmount, tabCardFee, tabPartialPaidAmount } from '@/lib/domain/tabs';
 import { buildZReport } from '@/lib/domain/shift';
@@ -45,13 +46,17 @@ const METHOD_META: Record<PaymentMethod, { label: string; icon: typeof CreditCar
 
 export default function ReportsPage() {
   const me = useCurrentStaff();
-  const tabs     = useTabs();
   const bills    = useBills();
   const shift    = useShift();
   const products = useProducts();
   const spaces   = useSpaces();
   const cur = useSettings().currency;
   const [range, setRange] = useState<Range>('30d');
+  // Older tabs are fetched from the archive on demand for the selected range
+  // (and back to the open shift's start, for the Z report). Memory only.
+  const rangeStartMs = startOf(range).getTime();
+  const shiftStartMs = shift && !shift.closedAt ? new Date(shift.openedAt).getTime() : rangeStartMs;
+  const { tabs, loading: tabsLoading } = useTabsSince(Math.min(rangeStartMs, shiftStartMs));
   // Cost lookup: fall back to current product/space cost when line item snapshot predates cost being set
   const costByProductId = useMemo(() => {
     const map = new Map<string, number | null>(products.map(p => [p.id, p.cost ?? null]));
@@ -267,6 +272,7 @@ export default function ReportsPage() {
           <h1 className="text-lg font-semibold">Reports</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             {range === 'today' ? 'Today' : range === '7d' ? 'Last 7 days' : range === '30d' ? 'Last 30 days' : 'All time'}
+            {tabsLoading && <span data-testid="reports-loading"> · loading older tabs…</span>}
           </p>
         </div>
         <div className="flex gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/5">
