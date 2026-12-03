@@ -33,6 +33,7 @@ import { toast } from '@/components/ui/toast';
 import { collection, query, where, onSnapshot, updateDoc, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import type { CoworkSpace, CoworkSpaceRate, Customer, Discount, Equipment, EquipmentTier, KitchenTicket, PartialPayment, PaymentMethod, Product, SelectedModifier, SplitPaymentLine, Stay, Tab, TabType } from '@/lib/types';
+import { webOrderLines } from '@/lib/domain/webOrders';
 
 export interface PendingWebOrder {
   id: string;
@@ -537,21 +538,18 @@ export default function POSPage() {
     await updateDoc(doc(db, 'website-orders', order.id), { status: 'accepted', updatedAt: new Date().toISOString() });
 
     if (order.type === 'cafe') {
+      // Catalogue prices only — the website order's own price/name are untrusted.
+      const webLines = webOrderLines(order.items, getStore().products.get());
+      if (webLines.problems.length) {
+        toast.error(`Check this web order: ${webLines.problems.join('; ')}`);
+      }
       // Café order → create a café tab with any items pre-loaded
       const tab: Tab = {
         id: newId('tab'),
         customerName: order.customerName,
         type: 'cafe',
         label: order.tableOrSpace ?? 'Web order',
-        items: (order.items ?? []).map(i => ({
-          id: newId('li'),
-          productId: i.productId,
-          product: { id: i.productId, name: i.name, price: i.price, category: 'food' as const, archived: false, description: '', stock: null, lowStockAt: null, sendToKitchen: true },
-          qty: i.qty,
-          unitPrice: i.price,
-          note: i.note ?? '',
-          modifiers: [],
-        })),
+        items: webLines.lines,
         openedAt: new Date(),
         status: 'open',
       };

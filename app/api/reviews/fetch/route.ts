@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { readReviewsApiKey, moveLegacyKey, REVIEWS_PUBLIC_DOC } from '@/lib/reviews-config';
 import type { GoogleReview } from '@/lib/types';
+import { requireAccess } from '@/lib/server-auth';
 
-const DOC = 'venue-settings/google-reviews';
+const DOC = REVIEWS_PUBLIC_DOC;
 
 interface OutscraperReview {
   review_id?: string;
@@ -16,7 +18,10 @@ interface OutscraperReview {
   review_img_urls?: string[];
 }
 
-export async function POST() {
+export async function POST(request: Request) {
+  const gate = await requireAccess(request, 'settings');
+  if (!gate.ok) return gate.response;
+
   if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
     return NextResponse.json({ error: 'not_configured' }, { status: 401 });
   }
@@ -25,7 +30,8 @@ export async function POST() {
   const snap = await db.doc(DOC).get();
   const config = snap.exists ? snap.data()! : {};
 
-  const apiKey = config.apiKey as string | undefined;
+  const apiKey = await readReviewsApiKey();
+  await moveLegacyKey();
   const placeId = config.placeId as string | undefined;
 
   if (!apiKey || !placeId) {

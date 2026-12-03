@@ -7,6 +7,7 @@ import {
   adsListCustomers,
 } from '@/lib/google-ads';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { consumeOAuthState } from '@/lib/oauth-state';
 
 export async function GET(request: NextRequest) {
   const code  = request.nextUrl.searchParams.get('code');
@@ -17,6 +18,11 @@ export async function GET(request: NextRequest) {
     console.error('[ads/callback] Google returned error:', error);
     return NextResponse.redirect(`${base}/ads?error=${encodeURIComponent(error)}`);
   }
+  // Reject callbacks we didn't start (blocks binding an attacker's Google account)
+  if (!(await consumeOAuthState('ads', request.nextUrl.searchParams.get('state')))) {
+    return NextResponse.redirect(`${base}/ads?error=invalid_state`);
+  }
+
   if (!code) {
     return NextResponse.redirect(`${base}/ads?error=no_code`);
   }

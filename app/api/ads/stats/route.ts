@@ -14,10 +14,14 @@ import {
   type AdsDailyPoint,
 } from '@/lib/google-ads';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export async function GET(request: NextRequest) {
+  const gate = await requireAccess(request, 'ads');
+  if (!gate.ok) return gate.response;
+
   if (!process.env.GMAIL_CLIENT_ID || !process.env.GOOGLE_ADS_DEVELOPER_TOKEN) {
     return NextResponse.json({ error: 'not_configured' }, { status: 401 });
   }

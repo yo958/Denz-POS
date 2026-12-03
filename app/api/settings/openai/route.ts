@@ -1,10 +1,14 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { OPENAI_DOC_PATH } from '@/lib/google-ads';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 export const DEFAULT_OPENAI_MODEL = 'gpt-4.1-mini';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const gate = await requireAccess(request, 'settings');
+  if (!gate.ok) return gate.response;
+
   if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
     return NextResponse.json({ error: 'not_configured' }, { status: 401 });
   }
@@ -23,6 +27,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const gate = await requireAccess(request, 'settings');
+  if (!gate.ok) return gate.response;
+
   if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
     return NextResponse.json({ error: 'not_configured' }, { status: 401 });
   }
@@ -54,7 +61,10 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  const gate = await requireAccess(request, 'settings');
+  if (!gate.ok) return gate.response;
+
   await getAdminDb().doc(OPENAI_DOC_PATH).delete();
   return NextResponse.json({ ok: true });
 }

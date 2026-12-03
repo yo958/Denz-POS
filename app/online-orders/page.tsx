@@ -14,6 +14,7 @@ import { WebOrderPreview } from '@/components/pos/WebOrderPreview';
 import { toast } from '@/components/ui/toast';
 import type { PendingWebOrder } from '@/app/page';
 import type { CoworkSpaceRate, Product, Tab } from '@/lib/types';
+import { webOrderLines } from '@/lib/domain/webOrders';
 
 /* ── helpers ────────────────────────────────────────────────────── */
 
@@ -135,14 +136,15 @@ export default function OnlineOrdersPage() {
     });
 
     if (order.type === 'cafe') {
+      // Catalogue prices only — the website order's own price/name are untrusted.
+      const webLines = webOrderLines(order.items, getStore().products.get());
+      if (webLines.problems.length) {
+        toast.error(`Check this web order: ${webLines.problems.join('; ')}`);
+      }
       const tab: Tab = {
         id: newId('tab'), customerName: order.customerName, type: 'cafe',
         label: order.tableOrSpace ?? 'Web order',
-        items: (order.items ?? []).map(i => ({
-          id: newId('li'), productId: i.productId,
-          product: { id: i.productId, name: i.name, price: i.price, category: 'food' as const, archived: false, description: '', stock: null, lowStockAt: null, sendToKitchen: true },
-          qty: i.qty, unitPrice: i.price, note: i.note ?? '', modifiers: [],
-        })),
+        items: webLines.lines,
         openedAt: new Date(), status: 'open',
       };
       store.tabs.set(prev => [tab, ...prev]);

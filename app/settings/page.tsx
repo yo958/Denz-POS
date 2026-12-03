@@ -7,11 +7,35 @@ import { useSettings, useStaff, useCurrentStaff, useModifierGroups } from '@/lib
 import { getStore } from '@/lib/store/store';
 import { downloadBackup, importBackupFromString } from '@/lib/store/backup';
 import { hashPin, newSalt } from '@/lib/domain/auth';
-import { createStaffAccount, sendPasswordReset } from '@/lib/firebase';
+import { sendPasswordReset } from '@/lib/firebase';
 import { confirm } from '@/components/ui/confirm-dialog';
 import { toast } from '@/components/ui/toast';
 import { newId } from '@/lib/domain/id';
 import type { DayOfWeek, GoogleReview, GoogleReviewSettings, ModifierGroup, ModifierOption, ReviewTag, Settings, SocialLink, Staff, StaffRole } from '@/lib/types';
+import { authFetch } from '@/lib/authFetch';
+
+/**
+ * Sync a staff member's login to the server allow-list (staff-access).
+ * `role` is sent ONLY when the manager explicitly changed it in the dialog —
+ * the staff slice is client-writable, so a role found there (possibly
+ * self-edited) is never propagated. Without `role` the server keeps the
+ * existing allow-list role (new entries default to 'staff').
+ */
+async function syncStaffAccess(s: Staff, opts: { active: boolean; role?: Staff['role'] }): Promise<boolean> {
+  const res = await authFetch('/api/staff/access', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'update', staffId: s.id, name: s.name, email: s.contact?.email,
+      uid: s.firebaseUid, active: opts.active,
+      ...(opts.role ? { role: opts.role === 'manager' ? 'manager' : 'staff' } : {}),
+    }),
+  });
+  if (res.ok) return true;
+  const data = await res.json().catch(() => ({})) as { message?: string };
+  toast.error(data.message ?? 'Could not update login access');
+  return false;
+}
 
 export default function SettingsPage() {
   const settings = useSettings();
@@ -105,12 +129,16 @@ export default function SettingsPage() {
     if (s.id === me?.id) { toast.error("Can't archive yourself"); return; }
     const ok = await confirm({ title: `Archive ${s.name}?`, requireManagerPin: true, danger: true, confirmLabel: 'Archive' });
     if (!ok) return;
+    if (!(await syncStaffAccess(s, { active: false }))) return;
     getStore().staff.set(prev => prev.map(x => x.id === s.id ? { ...x, archived: true } : x));
     getStore().log('staff.delete', s.name, me?.id);
     toast.success('Archived');
   }
 
-  function saveStaff(updated: Staff) {
+  async function saveStaff(updated: Staff) {
+    // Only a role change made in this dialog goes to the server allow-list.
+    const roleChanged = editingStaff != null && updated.role !== editingStaff.role;
+    if (!(await syncStaffAccess(updated, { active: !updated.archived, ...(roleChanged ? { role: updated.role } : {}) }))) return;
     getStore().staff.set(prev => prev.map(x => x.id === updated.id ? updated : x));
     getStore().log('staff.update', updated.name, me?.id);
     toast.success('Staff updated');
@@ -418,23 +446,24 @@ export default function SettingsPage() {
               onCreated={async (name, role, email, password, pin) => {
                 const ok = await confirm({ title: 'Create staff member?', requireManagerPin: true, confirmLabel: 'Create' });
                 if (!ok) return;
-                let firebaseUid: string | undefined;
-                try {
-                  firebaseUid = await createStaffAccount(email, password);
-                } catch (err: unknown) {
-                  const msg = err instanceof Error ? err.message : String(err);
-                  if (msg.includes('email-already-in-use')) {
-                    toast.error('A Firebase account with this email already exists.');
-                  } else {
-                    toast.error('Could not create Firebase account: ' + msg.replace('Firebase: ', '').split(' (auth/')[0]);
-                  }
+                // Login + allow-list entry are created server-side (Admin SDK, manager-only)
+                const staffId = newId('staff');
+                const res = await authFetch('/api/staff/access', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'create', staffId, name, email, password, role: role === 'manager' ? 'manager' : 'staff' }),
+                });
+                const data = await res.json().catch(() => ({})) as { uid?: string; message?: string };
+                if (!res.ok || !data.uid) {
+                  toast.error(data.message ?? 'Could not create the login');
                   return;
                 }
+                const firebaseUid = data.uid;
                 const salt = newSalt();
                 const hash = await hashPin(pin, salt);
                 const initials = name.split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase();
                 const newStaff: Staff = {
-                  id: newId('staff'), name, role, initials, pinHash: hash, pinSalt: salt,
+                  id: staffId, name, role, initials, pinHash: hash, pinSalt: salt,
                   contact: { email }, firebaseUid,
                 };
                 getStore().staff.set(prev => [...prev, newStaff]);
@@ -767,7 +796,7 @@ function WebsiteSection() {
   const [busy, setBusy]       = useState(false);
 
   useEffect(() => {
-    fetch('/api/settings/website')
+    authFetch('/api/settings/website')
       .then(r => r.json())
       .then((d: { noindex?: boolean }) => { setNoindex(d.noindex ?? false); setLoaded(true); })
       .catch(() => setLoaded(true));
@@ -777,7 +806,7 @@ function WebsiteSection() {
     const next = !noindex;
     setBusy(true);
     try {
-      await fetch('/api/settings/website', {
+      await authFetch('/api/settings/website', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ noindex: next }),
@@ -849,7 +878,7 @@ function OpenAISection() {
   const [loaded, setLoaded]   = useState(false);
 
   useEffect(() => {
-    fetch('/api/settings/openai')
+    authFetch('/api/settings/openai')
       .then(r => r.json())
       .then((d: { hasKey?: boolean; masked?: string; model?: string }) => {
         setHasKey(d.hasKey ?? false);
@@ -864,7 +893,7 @@ function OpenAISection() {
     if (!key.trim()) { toast.error('Enter an API key'); return; }
     setBusy(true);
     try {
-      const res = await fetch('/api/settings/openai', {
+      const res = await authFetch('/api/settings/openai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ apiKey: key.trim(), model }),
@@ -890,7 +919,7 @@ function OpenAISection() {
     setModel(newModel);
     setModelBusy(true);
     try {
-      await fetch('/api/settings/openai', {
+      await authFetch('/api/settings/openai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: newModel }),
@@ -905,7 +934,7 @@ function OpenAISection() {
 
   async function remove() {
     if (!window.confirm('Remove OpenAI API key?')) return;
-    await fetch('/api/settings/openai', { method: 'DELETE' });
+    await authFetch('/api/settings/openai', { method: 'DELETE' });
     setHasKey(false);
     setMasked('');
     setKey('');
@@ -1028,7 +1057,7 @@ function GoogleReviewsSection() {
   const [tagPopover, setTagPopover]   = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/reviews/settings')
+    authFetch('/api/reviews/settings')
       .then(r => r.json())
       .then((d: Partial<GoogleReviewSettings> & { hasKey?: boolean; maskedKey?: string }) => {
         setHasKey(d.hasKey ?? false);
@@ -1053,7 +1082,7 @@ function GoogleReviewsSection() {
   async function saveSettings() {
     setSaving(true);
     try {
-      await fetch('/api/reviews/settings', {
+      await authFetch('/api/reviews/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1086,12 +1115,12 @@ function GoogleReviewsSection() {
     if (!hasKey && apiKey.trim()) await saveSettings();
     setFetching(true);
     try {
-      const res = await fetch('/api/reviews/fetch', { method: 'POST' });
+      const res = await authFetch('/api/reviews/fetch', { method: 'POST' });
       const d = await res.json() as { ok?: boolean; added?: number; total?: number; message?: string };
       if (!res.ok) { toast.error(d.message ?? 'Fetch failed'); return; }
       toast.success(`Fetched — ${d.added} new review${d.added !== 1 ? 's' : ''} added (${d.total} total)`);
       // Reload reviews
-      const updated = await fetch('/api/reviews/settings').then(r => r.json()) as { reviews?: GoogleReview[] };
+      const updated = await authFetch('/api/reviews/settings').then(r => r.json()) as { reviews?: GoogleReview[] };
       setReviews(updated.reviews ?? []);
     } catch {
       toast.error('Fetch failed');
@@ -1101,7 +1130,7 @@ function GoogleReviewsSection() {
   }
 
   async function updateReview(reviewId: string, patch: { visible?: boolean; tags?: ReviewTag[]; approved?: boolean }) {
-    await fetch('/api/reviews/update', {
+    await authFetch('/api/reviews/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reviewId, ...patch }),
@@ -1620,7 +1649,7 @@ function LlmsSection() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetch('/api/pages/llms')
+    authFetch('/api/pages/llms')
       .then(r => r.json())
       .then((d: { short?: string; full?: string }) => {
         setShort(d.short || LLMS_SHORT_DEFAULT);
@@ -1637,7 +1666,7 @@ function LlmsSection() {
   async function save() {
     setSaving(true);
     try {
-      const res = await fetch('/api/pages/llms', {
+      const res = await authFetch('/api/pages/llms', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ short, full }),

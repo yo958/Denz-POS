@@ -15,6 +15,7 @@ import { useCurrentStaff } from '@/lib/hooks/useStore';
 import type { AdsStats } from '@/lib/google-ads';
 import type { GaStats } from '@/lib/google-analytics';
 import type { GscStats } from '@/lib/google-search-console';
+import { authFetch } from '@/lib/authFetch';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type ServiceState = 'loading' | 'ready' | 'not_connected' | 'not_configured' | 'error';
@@ -167,7 +168,7 @@ export default function GoogleOverviewPage() {
   const fetchAds = useCallback(async (force = false) => {
     setAdsState('loading');
     try {
-      const res  = await fetch(`/api/ads/stats${force ? '?refresh=true' : ''}`);
+      const res  = await authFetch(`/api/ads/stats${force ? '?refresh=true' : ''}`);
       const data = await res.json() as { stats?: AdsStats; error?: string };
       if (!res.ok) {
         if (data.error === 'not_connected') { setAdsState('not_connected'); return; }
@@ -181,7 +182,7 @@ export default function GoogleOverviewPage() {
   const fetchGa = useCallback(async (force = false) => {
     setGaState('loading');
     try {
-      const res  = await fetch(`/api/analytics/stats${force ? '?refresh=true' : ''}`);
+      const res  = await authFetch(`/api/analytics/stats${force ? '?refresh=true' : ''}`);
       const data = await res.json() as { stats?: GaStats; error?: string };
       if (!res.ok) {
         if (data.error === 'not_configured') { setGaState('not_configured'); return; }
@@ -194,7 +195,7 @@ export default function GoogleOverviewPage() {
   const fetchGsc = useCallback(async (force = false) => {
     setGscState('loading');
     try {
-      const res  = await fetch(`/api/gsc/stats${force ? '?refresh=true' : ''}`);
+      const res  = await authFetch(`/api/gsc/stats${force ? '?refresh=true' : ''}`);
       const data = await res.json() as { stats?: GscStats; error?: string };
       if (!res.ok) {
         if (data.error === 'not_configured') { setGscState('not_configured'); return; }

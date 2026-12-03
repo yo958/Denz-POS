@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.13.0] - 2026-12-03
+### Security
+- **Staff allow-list** (`staff-access/{uid}`, Admin SDK writes only) is now the single source of truth for who is staff and who is a manager. Firestore rules and every POS API route check it; a Firebase login on its own (website customer, anonymous, REST sign-up) no longer grants anything.
+- **Removed the self-service "Set up your account" screen** on the POS login, which made any signed-in Firebase account a manager. Non-staff logins are now signed out with a message. Staff logins are created/archived via the new manager-only `POST /api/staff/access`.
+- **All POS API routes require a Firebase ID token** (`lib/server-auth.ts` → `requireAccess`). Roles per area live in one place, `lib/access.ts` (manager: Gmail, Ads, Analytics, GSC, OAuth connect, settings, reviews config, llms.txt, staff admin; any staff: blog + pages CMS). Public: `GET /api/pages/[slug]`, `/api/proxy-image`. Client calls go through `lib/authFetch.ts`.
+- **Gmail / Google Ads OAuth now use a one-time `state`** (`lib/oauth-state.ts`); the callbacks reject anything they didn't start. Connect buttons call `POST /api/{gmail,ads}/auth` and navigate to the returned URL.
+- **Firestore rules locked down**: `stores/**` and `venue-settings/**` are staff-only; `tabs` and `stays` (customer names, guest phones) are no longer public; `website-orders` creates are validated (pending only, own `userId` only, fixed field set), listing is staff or own-`userId` only; CMS writes are staff-only.
+- **Outscraper API key moved out of the public `venue-settings/google-reviews` doc** into server-only `venue-settings/google-reviews-config`.
+- **`venue-settings/*` is Admin-SDK only** (no client read/write, not even staff), so OAuth refresh tokens and API keys can't be read from devtools or swapped. Only `google-reviews` stays publicly readable. `page-content` writes are Admin-only too (via `/api/pages`, where `llms` is manager-only).
+- **Staff logins bind only by explicit `firebaseUid` or a VERIFIED email** (staff-access route + seed script); anyone can register an unverified account with a staff member's email.
+- **Role changes reach the allow-list only when a manager changes them in the Staff dialog**; a role edited into the (client-writable) staff slice is never propagated. Login trusts `staff-access.staffId` first.
+- **Web café orders are charged catalogue prices** (`lib/domain/webOrders.ts`); unknown/archived products and bad quantities are skipped and flagged to staff instead of using the customer-supplied price/name.
+- Public order fields are size-capped in the rules (notes 2000, email/phone 200, items ≤ 50).
+### Fixed
+- The store now connects to Firestore only once the signed-in user is on the allow-list (`ensureAuth`). Before, a rejected non-staff login left failed listeners behind, so a staff login on the same page stayed stuck on the sign-in screen until reload, and denied writes retried in a loop.
+### Added
+- `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=1` (local dev only) points the client at the Auth/Firestore emulators under a `demo-` project id, so browser testing can't touch denz-pos.
+### Added
+- `scripts/seed-staff-access.mjs` — seeds the allow-list from the staff slice (dry run by default, `--write` to apply). Never grants manager to anyone not already a manager in the slice, prints every entry (role, login email, provider, login created, last sign-in, record created) with suspicion flags (recent login, login created long before/after the record, no audit entry, non-password), lists staff left unbound, and moves the legacy Outscraper key.
+- Firestore rules tests (`npm run test:rules`), end-to-end API smoke test (`npm run test:api`), unit test for web-order pricing (`npm run test:unit`).
+
 ## [1.12.35] - 2026-08-19
 ### Fixed
 - **Tabs stopped syncing across devices (the real root cause)**: the entire tab list — every open tab *and* every paid tab ever — was serialised into a single Firestore document, which is hard-capped at **1 MB**. Paid tabs were never purged (History/Reports/Customers read them back from that one slice), so the document grew until it crossed 1 MB (~11 Aug) and Firestore began silently rejecting every write. A tab created and paid on one device saved to that device's local storage but never reached the cloud, so the other device never saw it. The v1.12.34 merge fix was working — the list had simply outgrown Firestore's document limit.

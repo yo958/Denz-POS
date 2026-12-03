@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { makeOAuth2Client, TOKEN_DOC_PATH } from '@/lib/gmail-oauth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { consumeOAuthState } from '@/lib/oauth-state';
 
 // Derive the app's external origin from GMAIL_REDIRECT_URI so Docker's
 // internal 0.0.0.0:3000 address is never used in redirects.
@@ -19,6 +20,11 @@ export async function GET(request: NextRequest) {
   if (error) {
     console.error('[gmail/callback] Google returned error:', error);
     return NextResponse.redirect(`${base}/inbox?error=${encodeURIComponent(error)}`);
+  }
+
+  // Reject callbacks we didn't start (blocks binding an attacker's Google account)
+  if (!(await consumeOAuthState('gmail', request.nextUrl.searchParams.get('state')))) {
+    return NextResponse.redirect(`${base}/inbox?error=invalid_state`);
   }
 
   if (!code) {

@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 const DOC = 'venue-settings/website';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const gate = await requireAccess(request, 'settings');
+  if (!gate.ok) return gate.response;
+
   try {
     const db = getAdminDb();
     const snap = await db.doc(DOC).get();
@@ -14,6 +18,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const gate = await requireAccess(req, 'settings');
+  if (!gate.ok) return gate.response;
+
   try {
     const body = await req.json();
     const db = getAdminDb();

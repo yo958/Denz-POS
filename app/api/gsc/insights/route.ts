@@ -3,8 +3,12 @@ import OpenAI from 'openai';
 import { GSC_CACHE_DOC_PATH, type GscStats } from '@/lib/google-search-console';
 import { OPENAI_DOC_PATH } from '@/lib/google-ads';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const gate = await requireAccess(request, 'gsc');
+  if (!gate.ok) return gate.response;
+
   const cacheDoc = await getAdminDb().doc(GSC_CACHE_DOC_PATH).get();
   if (!cacheDoc.exists) {
     return NextResponse.json({ error: 'no_stats' }, { status: 404 });
@@ -16,7 +20,10 @@ export async function GET() {
   });
 }
 
-export async function POST() {
+export async function POST(request: Request) {
+  const gate = await requireAccess(request, 'gsc');
+  if (!gate.ok) return gate.response;
+
   // ── Check OpenAI key ───────────────────────────────────────────────────────
   const openaiDoc = await getAdminDb().doc(OPENAI_DOC_PATH).get();
   if (!openaiDoc.exists || !openaiDoc.data()?.apiKey) {

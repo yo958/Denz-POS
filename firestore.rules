@@ -2,57 +2,104 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // POS data — only authenticated staff can read/write
+    // ── Who is staff ──────────────────────────────────────────────────────
+    // `staff-access/{uid}` is the allow-list. It is written ONLY by the Admin SDK
+    // (POS /api/staff/access + scripts/seed-staff-access.ts). Signing in alone
+    // (website customer, anonymous, Auth REST sign-up) is NOT enough.
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff-access/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff-access/$(request.auth.uid)).data.active == true;
+    }
+
+    // Optional public string field: absent, null, or a string no longer than `max`.
+    function optStr(data, field, max) {
+      return data.get(field, null) == null || (data[field] is string && data[field].size() <= max);
+    }
+
+    match /staff-access/{uid} {
+      // A user may read their own entry (the POS login form checks it); staff may read all.
+      allow read: if (signedIn() && request.auth.uid == uid) || isStaff();
+      allow write: if false;
+    }
+
+    // ── POS data (slices, tab archive, everything under stores/) ──────────
     match /stores/{storeId}/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
 
-    // Public website reads — products (menu/rooms), spaces (pricing), equipment, tabs (availability), stays (room occupancy), settings (hours/social links)
+    // Public website reads — NON-PII slices only. Rules are OR'd, so tabs/stays
+    // (customer names, guest phones) must NOT be listed here: the website gets
+    // availability from its own server route instead.
     match /stores/{storeId}/slices/{sliceName} {
-      allow read: if sliceName in ['products', 'spaces', 'equipment', 'tabs', 'stays', 'settings'];
+      allow read: if sliceName in ['products', 'spaces', 'equipment', 'settings'];
     }
 
-    // Website bookings — anyone can submit or read (for order status tracking); only staff can update or delete
+    // ── Website bookings ───────────────────────────────────────────────────
     match /website-orders/{orderId} {
-      allow create, read: if true;
-      allow update, delete: if request.auth != null;
+      // Anyone may submit a pending order; a signed-in customer can only tag it with their own uid.
+      allow create: if request.resource.data.status == 'pending'
+        && request.resource.data.id == orderId
+        && (request.resource.data.get('userId', null) == null
+             || (signedIn() && request.resource.data.userId == request.auth.uid))
+        && request.resource.data.keys().hasOnly([
+             'id', 'type', 'items', 'customerName', 'customerEmail', 'customerPhone', 'userId',
+             'tableOrSpace', 'duration', 'notes', 'status', 'period', 'bookingDate', 'bookingTime',
+             'nights', 'checkOut', 'createdAt'])
+        && request.resource.data.type in ['cafe', 'coworking', 'room-enquiry', 'room']
+        && request.resource.data.customerName is string
+        && request.resource.data.customerName.size() <= 200
+        && optStr(request.resource.data, 'customerEmail', 200)
+        && optStr(request.resource.data, 'customerPhone', 200)
+        && optStr(request.resource.data, 'notes', 2000)
+        && optStr(request.resource.data, 'tableOrSpace', 200)
+        && optStr(request.resource.data, 'duration', 100)
+        && (request.resource.data.get('items', null) == null
+             || (request.resource.data.items is list && request.resource.data.items.size() <= 50));
+      // Single-doc read by its unguessable id → the /order/[id] status page.
+      allow get: if true;
+      // Listing: staff see all; a customer sees only orders tagged with their uid.
+      allow list: if isStaff()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isStaff();
     }
 
-    // Venue-wide settings (including Gmail OAuth tokens) — authenticated staff only
+    // ── Venue settings (OAuth tokens, API keys, caches) — Admin SDK only ──
+    // No client (not even staff) may read or write these: the POS reaches them
+    // only through manager-gated API routes, so a barista can't lift the Gmail /
+    // Ads refresh tokens or OpenAI key from devtools, or swap in their own Google account.
     match /venue-settings/{docId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if false;
     }
-
-    // Google Reviews cache — public read so website can display reviews client-side
+    // Google Reviews (public list; the Outscraper key lives in google-reviews-config)
     match /venue-settings/google-reviews {
       allow read: if true;
-      allow write: if request.auth != null;
     }
 
-    // Product images — stored separately so they don't bloat the products slice (1 MB Firestore limit)
+    // ── Public content, staff-written ─────────────────────────────────────
     match /product-images/{productId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isStaff();
     }
-
-    // Blog — public can read published posts/categories/tags; only authenticated staff can write
     match /blog-posts/{postId} {
-      allow read: if resource.data.status == 'published';
-      allow write: if request.auth != null;
+      allow read: if resource.data.status == 'published' || isStaff();
+      allow write: if isStaff();
     }
     match /blog-categories/{catId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isStaff();
     }
     match /blog-tags/{tagId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isStaff();
     }
-
-    // Page content — public read so website can display; staff write only
+    // Written only via POS /api/pages/[slug] (staff; llms.txt is manager-only there).
     match /page-content/{pageId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if false;
     }
   }
 }

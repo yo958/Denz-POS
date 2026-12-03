@@ -1,11 +1,14 @@
 {
   "name": "denz-pos",
-  "version": "1.12.35",
+  "version": "1.13.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:api": "bash tests/api/run.sh",
+    "test:rules": "bash tests/rules/run.sh",
+    "test:unit": "node --test tests/unit/webOrders.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

@@ -13,6 +13,7 @@ import {
   type GscDailyPoint,
 } from '@/lib/google-search-console';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAccess } from '@/lib/server-auth';
 
 /** GSC API requires YYYY-MM-DD strings (no relative dates like GA4). */
 function gscDateRange(days = 28) {
@@ -25,6 +26,9 @@ function gscDateRange(days = 28) {
 const DATE_RANGE = gscDateRange(28);
 
 export async function GET(request: NextRequest) {
+  const gate = await requireAccess(request, 'gsc');
+  if (!gate.ok) return gate.response;
+
   // ── Config check ───────────────────────────────────────────────────────────
   const siteUrl = process.env.GSC_SITE_URL;
   if (!process.env.GA4_CLIENT_EMAIL || !process.env.GA4_PRIVATE_KEY || !siteUrl) {
