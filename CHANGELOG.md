@@ -13,6 +13,10 @@
 - **Role changes reach the allow-list only when a manager changes them in the Staff dialog**; a role edited into the (client-writable) staff slice is never propagated. Login trusts `staff-access.staffId` first.
 - **Web café orders are charged catalogue prices** (`lib/domain/webOrders.ts`); unknown/archived products and bad quantities are skipped and flagged to staff instead of using the customer-supplied price/name.
 - Public order fields are size-capped in the rules (notes 2000, email/phone 200, items ≤ 50).
+### Fixed
+- The store now connects to Firestore only once the signed-in user is on the allow-list (`ensureAuth`). Before, a rejected non-staff login left failed listeners behind, so a staff login on the same page stayed stuck on the sign-in screen until reload, and denied writes retried in a loop.
+### Added
+- `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=1` (local dev only) points the client at the Auth/Firestore emulators under a `demo-` project id, so browser testing can't touch denz-pos.
 ### Added
 - `scripts/seed-staff-access.mjs` — seeds the allow-list from the staff slice (dry run by default, `--write` to apply). Never grants manager to anyone not already a manager in the slice, prints every entry (role, login email, provider, login created, last sign-in, record created) with suspicion flags (recent login, login created long before/after the record, no audit entry, non-password), lists staff left unbound, and moves the legacy Outscraper key.
 - Firestore rules tests (`npm run test:rules`), end-to-end API smoke test (`npm run test:api`), unit test for web-order pricing (`npm run test:unit`).
